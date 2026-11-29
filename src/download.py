@@ -2,7 +2,8 @@
 
 Run:  python -m src.download
 The sources are public documents and web pages of Paderborn University (Electrical Systems
-Engineering master v3, plus university-wide enrolment, fees and deadlines). They are not
+Engineering master v3, plus university-wide enrolment, fees, deadlines, library, IT, German courses,
+counselling) and of the Studierendenwerk Paderborn (Mensa, BAföG, dormitories). They are not
 committed to git; this script makes the corpus reproducible.
 """
 import urllib.request
@@ -14,6 +15,10 @@ UB = "https://digital.ub.uni-paderborn.de/hs/download/pdf"
 WWW = "https://www.uni-paderborn.de"
 IO = f"{WWW}/fileadmin/international-office"
 IO_LIVE = f"{WWW}/en/studies/international-office/degree-students/live-in-paderborn-and-on-campus"
+UBW = "https://www.ub.uni-paderborn.de"          # university library
+ZIM = "https://zim.uni-paderborn.de/en"          # IT centre (uni account, Wi-Fi, e-mail)
+ZSB = "https://zsb.uni-paderborn.de/en"          # central student advisory service
+STW = "https://stwpb.de"                          # Studierendenwerk: Mensa, BAföG, dormitories
 
 DOCUMENTS = {
     # general provisions for all EIM master's programmes (v3, from WS 2024/25)
@@ -47,6 +52,18 @@ DOCUMENTS = {
         f"{IO}/Fachstudierende/Klickanleitungen/Manual_Enrolment_in_Degree_Courses_at_Paderborn_University.pdf",
     "upb_io_short_guide_ss26_en.pdf":
         f"{IO}/Fachstudierende/Incoming_degree/Info_Studierende/Short_Guide__SS_26.040326pdf.pdf",
+    "upb_io_short_guide_ws2627_en.pdf":
+        f"{IO}/Fachstudierende/Incoming_degree/Info_Studierende/Short_Guide__WS_26_27.pdf",
+    # International Office Q&A after arrival: residence permit extension, working limits, re-registration
+    "upb_io_q_and_a_en.pdf":
+        "https://www.eim.uni-paderborn.de/fileadmin-eim/fakultaet/Studium/Studienangebote/WelcomeWeek/2024-25/"
+        "International_Office_-_Q_and_A.pdf",
+    # exam withdrawal because of illness: the official form (doctor's certificate)
+    "upb_pruefungsunfaehigkeit_vor_pruefung_2026_de.pdf":
+        f"{WWW}/fileadmin/zv/3-2/allgemein/Pruefungsruecktritt/Bescheinigung-Pruefungsunfaehigkeit_2026-01_vor_Pruefung.pdf",
+    # library flyers: opening hours, library card, loan periods, fees
+    "upb_ub_wichtigste_in_kuerze_de.pdf": f"{UBW}/fileadmin/ub/Flyer/Das-Wichtigste-in-Kuerze.pdf",
+    "upb_ub_library_information_en.pdf": f"{UBW}/fileadmin/ub/Flyer/Library-Information.pdf",
 }
 
 # Facts that only exist as web pages (fees, deadlines, semester dates). Saved as .html;
@@ -67,6 +84,34 @@ WEB_PAGES = {
     "upb_io_finances_en.html": f"{IO_LIVE}/finances",
     "upb_io_visa_first_steps_en.html": f"{IO_LIVE}/support-for-visa-and-first-steps",
     "upb_io_housing_en.html": f"{IO_LIVE}/wohnmoeglichkeiten",
+    "upb_io_formalities_services_en.html":
+        f"{WWW}/en/studies/international-office/degree-students/formalities-and-services",
+    "upb_working_while_studying_en.html": f"{WWW}/en/studies/working-while-studying",
+    "upb_ei_starters_guide_en.html": "https://ei.uni-paderborn.de/en/studies/getting-started/starters-guide-for-first-semesters",
+    # exams: withdrawing from an exam (illness, deadlines, PAUL)
+    "upb_pruefungsruecktritt_de.html": f"{WWW}/zv/3-2/themen/pruefungsruecktritt",
+    # library
+    "upb_ub_oeffnungszeiten_de.html": f"{UBW}/ueber-uns/oeffnungszeiten",
+    "upb_ub_borrowing_en.html": f"{UBW}/en/library-use-and-borrowing/borrowing",
+    "upb_ub_faq_borrowing_en.html": f"{UBW}/en/library-use-and-borrowing/faqs-about-borrowing",
+    # IT: uni account, Wi-Fi (eduroam), services for students
+    "upb_zim_uni_account_en.html": f"{ZIM}/angebote-themen/it-basisdienste/uni-account",
+    "upb_zim_wifi_en.html": f"{ZIM}/angebote-themen/it-basisdienste/wi-fi-access",
+    "upb_zim_students_en.html": f"{ZIM}/offers/offers-for-students",
+    # German courses
+    "upb_zfs_german_courses_en.html": f"{WWW}/en/zfs/language-courses-for-students/german/german-courses",
+    "upb_zfs_faq_de.html": f"{WWW}/zfs/faq",
+    # semester ticket (Deutschlandsemesterticket)
+    "upb_germany_semester_ticket_en.html": f"{WWW}/en/news-item/134533",
+    "upb_asta_semesterticket_en.html": "https://asta.uni-paderborn.de/?p=79861",
+    # counselling
+    "upb_zsb_psychosocial_en.html": f"{ZSB}/psychosocial-counselling",
+    "upb_zsb_sprechzeiten_de.html": f"{ZSB}/sprechzeiten",
+    "upb_learning_counselling_en.html": f"{WWW}/en/studies/learning-counselling",
+    # Studierendenwerk: Mensa, BAföG, dormitories
+    "stwpb_mensa_standorte_de.html": f"{STW}/gastronomie/standorte/",
+    "stwpb_bafoeg_en.html": f"{STW}/en/bafoeg-co/bafoeg/",
+    "stwpb_housing_types_prices_en.html": f"{STW}/en/live/housing-types-and-prices/",
 }
 
 # where a source can be read online (shown as a link next to citations)

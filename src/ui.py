@@ -53,6 +53,32 @@ DOC_NAMES = {
     "upb_io_finances_en.html": ("Finances & cost of living", "EN", "Living in Paderborn"),
     "upb_io_visa_first_steps_en.html": ("Visa application & first steps", "EN", "Living in Paderborn"),
     "upb_io_housing_en.html": ("Housing options", "EN", "Living in Paderborn"),
+    "upb_io_short_guide_ws2627_en.pdf": ("Enrolment & Arrival Short Guide (WS 26/27)", "EN", "Enrolment & fees"),
+    "upb_io_q_and_a_en.pdf": ("International Office: Q&A after arrival", "EN", "Living in Paderborn"),
+    "upb_io_formalities_services_en.html": ("Formalities & services, International Office", "EN", "Living in Paderborn"),
+    "upb_working_while_studying_en.html": ("Working during your studies", "EN", "Living in Paderborn"),
+    "upb_ei_starters_guide_en.html": ("Starter's Guide for First Semesters (EE)", "EN", "Programme"),
+    "upb_pruefungsruecktritt_de.html": ("Prüfungsrücktritt (Krankheit, Fristen)", "DE", "Exam regulations"),
+    "upb_pruefungsunfaehigkeit_vor_pruefung_2026_de.pdf":
+        ("Bescheinigung der Prüfungsunfähigkeit (Formular 2026)", "DE", "Exam regulations"),
+    "upb_ub_oeffnungszeiten_de.html": ("Öffnungszeiten der Universitätsbibliothek", "DE", "Library"),
+    "upb_ub_borrowing_en.html": ("Library: borrowing", "EN", "Library"),
+    "upb_ub_faq_borrowing_en.html": ("Library: FAQs about borrowing", "EN", "Library"),
+    "upb_ub_wichtigste_in_kuerze_de.pdf": ("Bibliothek: Das Wichtigste in Kürze", "DE", "Library"),
+    "upb_ub_library_information_en.pdf": ("Library information flyer", "EN", "Library"),
+    "upb_zim_uni_account_en.html": ("Uni account (ZIM)", "EN", "IT & campus"),
+    "upb_zim_wifi_en.html": ("Wi-Fi: eduroam & webauth (ZIM)", "EN", "IT & campus"),
+    "upb_zim_students_en.html": ("IT and media services for students (ZIM)", "EN", "IT & campus"),
+    "upb_zfs_german_courses_en.html": ("German courses (Language Centre ZfS)", "EN", "IT & campus"),
+    "upb_zfs_faq_de.html": ("FAQ Deutschkurse (ZfS)", "DE", "IT & campus"),
+    "upb_germany_semester_ticket_en.html": ("Germany semester ticket", "EN", "Living in Paderborn"),
+    "upb_asta_semesterticket_en.html": ("Semester ticket FAQ (AStA)", "EN", "Living in Paderborn"),
+    "upb_zsb_psychosocial_en.html": ("Psychosocial counselling (ZSB)", "EN", "Counselling"),
+    "upb_zsb_sprechzeiten_de.html": ("Sprechzeiten der Zentralen Studienberatung", "DE", "Counselling"),
+    "upb_learning_counselling_en.html": ("Learning counselling", "EN", "Counselling"),
+    "stwpb_mensa_standorte_de.html": ("Mensen & Cafés, Studierendenwerk", "DE", "Living in Paderborn"),
+    "stwpb_bafoeg_en.html": ("BAföG, Studierendenwerk", "DE", "Living in Paderborn"),
+    "stwpb_housing_types_prices_en.html": ("Dormitories: types & prices, Studierendenwerk", "EN", "Living in Paderborn"),
 }
 
 TOPICS = [  # (icon, name, accent colour, example questions)
@@ -72,6 +98,14 @@ TOPICS = [  # (icon, name, accent colour, example questions)
                                                   "How do I de-register from the university?"]),
     ("🏠", "Living & visa", "#4f46e5", ["How much money do I need per month in Paderborn?",
                                         "Where can I find a room in a student dormitory?"]),
+    ("📚", "Library", "#0d9488", ["Wann ist die Universitätsbibliothek geöffnet?",
+                                  "How long can I borrow a book from the library?"]),
+    ("💻", "IT & Wi-Fi", "#475569", ["How do I create my uni account?",
+                                     "How do I connect to eduroam?"]),
+    ("🚆", "Ticket, Mensa & BAföG", "#16a34a", ["How do I get the Germany semester ticket?",
+                                               "Wann hat die Mensa geöffnet?"]),
+    ("🤝", "Help & German courses", "#c026d3", ["Where can I get psychological counselling?",
+                                               "Which German courses can I take during my master's?"]),
 ]
 
 CSS = """
@@ -229,6 +263,9 @@ div.st-key-chat {
   margin-top: .6rem; color: #7c2d12; font-size: .86rem;
 }
 .unverified ul {margin: .3rem 0 0 1rem; padding: 0;}
+.webnote {background: linear-gradient(135deg, #ecfeff, #cffafe); border: 1px solid #67e8f9; border-left: 5px solid #06b6d4;
+  padding: .6rem .95rem; border-radius: 12px; color: #155e75; font-size: .86rem; margin-bottom: .6rem;}
+.badge.web {background: #cffafe; color: #155e75;}
 .empty-chat {text-align: center; color: var(--muted); padding: 2rem 0 1.2rem 0;}
 .empty-chat .big {font-size: 2.4rem; display: block; margin-bottom: .4rem;}
 .empty-chat b {display: block; color: var(--ink); font-size: 1.05rem; margin-bottom: .2rem;}
@@ -283,8 +320,8 @@ def render_answer(text: str) -> str:
     return re.sub(r"\[(\d+)\]", r'<span class="cite">\1</span>', safe)
 
 
-def source_link(source: str) -> str:
-    url = SOURCE_URLS.get(source)
+def source_link(source: str, url: str | None = None) -> str:
+    url = url or SOURCE_URLS.get(source)
     return f'<a href="{html.escape(url)}" target="_blank" rel="noopener">Open original ↗</a>' if url else ""
 
 
@@ -297,19 +334,28 @@ def render_reply(data: dict) -> None:
             unsafe_allow_html=True,
         )
     else:
+        if data.get("origin") == "web":
+            st.markdown(
+                '<div class="webnote">🌐 <b>Not in the official documents.</b> This answer comes from university web '
+                "pages found online just now. Open the links to check them.</div>",
+                unsafe_allow_html=True,
+            )
         st.markdown(f'<div class="answer">{render_answer(data["answer"])}</div>', unsafe_allow_html=True)
         if data["sources"]:
             st.markdown('<div class="src-label">Sources</div>', unsafe_allow_html=True)
         for s in data["sources"]:
             title, lang, _ = doc_name(s["source"])
-            where = "web page" if s["source"].endswith(".html") else f'page {s["page"]}'
+            if s.get("url"):   # found by the web fallback
+                where = '<span class="badge web">🌐 web</span>'
+            else:
+                where = f'<span class="badge">{"web page" if s["source"].endswith(".html") else "page " + str(s["page"])}</span>'
             snippet = html.escape(" ".join(s["snippet"].split())[:220])
             st.markdown(
                 f'<div class="src"><div class="head"><span class="num">{s["n"]}</span>'
                 f'<span class="title">{html.escape(title)}</span>'
-                f'<span class="badge">{where}</span>'
+                f'{where}'
                 + (f'<span class="lang">{lang}</span>' if lang else "")
-                + source_link(s["source"])
+                + source_link(s["source"], s.get("url"))
                 + f'</div><div class="quote">“{snippet}…”</div></div>',
                 unsafe_allow_html=True,
             )
@@ -324,7 +370,12 @@ def render_reply(data: dict) -> None:
     checked = ""
     if data.get("found", True) and verdict.get("supported") is True:
         checked = '<span class="meta ok">✅ Checked against the cited pages</span>'
-    st.markdown(f'{checked}<span class="meta">⏱ {data["latency_ms"] / 1000:.1f} s</span>', unsafe_allow_html=True)
+    searched = ""
+    if len(data.get("queries") or []) > 1:   # multi-query: show what was searched, e.g. the typo-corrected question
+        versions = " · ".join(f"“{html.escape(q[:80])}”" for q in data["queries"][1:])
+        searched = f'<span class="meta">🔁 Also searched: {versions}</span>'
+    st.markdown(f'{checked}<span class="meta">⏱ {data["latency_ms"] / 1000:.1f} s</span>{searched}',
+                unsafe_allow_html=True)
 
 
 def friendly_error(text: str) -> str:

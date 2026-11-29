@@ -1,0 +1,120 @@
+{
+  "name": "typos",
+  "mode": "hybrid",
+  "k": 5,
+  "reranker": "",
+  "min_score": 0.83,
+  "questions": "typo_questions.jsonl",
+  "multi_query": false,
+  "retrieval": {
+    "n_answerable": 16,
+    "n_unanswerable": 0,
+    "hit_doc": 1.0,
+    "hit_page": 0.8125,
+    "mrr": 0.7447916666666666,
+    "gate_refusal_unanswerable": null,
+    "gate_false_refusal": 0.0,
+    "best_scores_answerable": [
+      0.834,
+      0.844,
+      0.857,
+      0.86,
+      0.861,
+      0.868,
+      0.871,
+      0.875,
+      0.876,
+      0.878,
+      0.878,
+      0.878,
+      0.879,
+      0.896,
+      0.899,
+      0.907
+    ],
+    "best_scores_unanswerable": [],
+    "per_question": [
+      {
+        "question": "wie oft darf ich ein prüfnug wiederhohlen",
+        "doc_rank": 4,
+        "page_rank": null
+      },
+      {
+        "question": "bis wan kan ich mich von einer prufung abmelden",
+        "doc_rank": 4,
+        "page_rank": 4
+      },
+      {
+        "question": "wie lange ist die regelstudienzet im master",
+        "doc_rank": 3,
+        "page_rank": 3
+      },
+      {
+        "question": "wie lade ich meine masterarbiet elektronish in paul hoch",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "wie hoch ist der semstrbeitrag",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "kan ich ein urlaubsemester beantragn",
+        "doc_rank": 3,
+        "page_rank": 3
+      },
+      {
+        "question": "wan beginnt die vorlesungzeit im wintersemster 2026/27",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "wann ist die vorlesungsfreie zeit an weihnachen",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "kann ich im ersten fachsemster des masters ein urlaubssemster nehmen",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "wie beantrag ich die exmatrikulaton",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "wie kan ich in einen anderen studiengan wechseln",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "how many times can i atempt an exam in electrical sytems engineering",
+        "doc_rank": 4,
+        "page_rank": null
+      },
+      {
+        "question": "i was sik on the exam day, by when do i have to inform the examnation commitee",
+        "doc_rank": 1,
+        "page_rank": 1
+      },
+      {
+        "question": "how long do i have to writ my masters thesis",
+        "doc_rank": 2,
+        "page_rank": null
+      },
+      {
+        "question": "do i need german helth insurence to enrol",
+        "doc_rank": 1,
+        "page_rank": 4
+      },
+      {
+        "question": "which documets do i need to upload for enrolment as an internatonal student",
+        "doc_rank": 1,
+        "page_rank": 1
+      }
+    ],
+    "retrieval_ms_per_question": 282
+  }
+}

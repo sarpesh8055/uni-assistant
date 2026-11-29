@@ -24,6 +24,22 @@ EMBEDDINGS_FILE = PROCESSED_DIR / "embeddings.npy"
 BM25_FILE = PROCESSED_DIR / "bm25.pkl"
 
 EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-small")
+
+
+def _model_is_cached(repo_id: str) -> bool:
+    """True if the Hugging Face cache already holds a snapshot of repo_id (checked without importing HF)."""
+    hub_cache = os.getenv("HF_HUB_CACHE") or os.path.join(
+        os.getenv("HF_HOME") or os.path.join(Path.home(), ".cache", "huggingface"), "hub"
+    )
+    snapshots = Path(hub_cache) / f"models--{repo_id.replace('/', '--')}" / "snapshots"
+    return snapshots.is_dir() and any(snapshots.iterdir())
+
+
+# Once the embedding model is downloaded, don't ask the Hub for updates on every start: offline (or behind
+# a flaky network) each check is retried ~5 times with back-off, which stalls startup for a minute or more.
+# Must be set before huggingface_hub is imported. Set HF_HUB_OFFLINE=0 to force an update check.
+if _model_is_cached(EMBED_MODEL):
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
@@ -54,3 +70,23 @@ MIN_DENSE_SCORE = float(os.getenv("MIN_DENSE_SCORE", 0.83))
 # the sources it cites. off | report (attach verdict) | enforce (refuse unsupported answers).
 # Costs one extra LLM call per answered question.
 FAITHFULNESS_CHECK = os.getenv("FAITHFULNESS_CHECK", "off")
+
+
+def _flag(name: str, default: str = "off") -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "on", "true", "yes")
+
+
+# Multi-query: before searching, one small LLM call rewrites the question: spelling fixed, translated
+# DE <-> EN, plus a keyword version. All versions are searched and their rankings fused with RRF, so
+# "wie oft darf ich ein prüfnug wiederhohlen" finds the same pages as the correctly spelled question.
+# Off by default so eval runs and CI stay free and deterministic; switch it on in .env.
+MULTI_QUERY = _flag("MULTI_QUERY")
+REWRITE_MODEL = os.getenv("REWRITE_MODEL", "") or JUDGE_MODEL
+
+# Web fallback: if the documents don't cover a question, search the web, but keep only pages from
+# WEB_DOMAINS, and answer from them with the same rules (gate, citations, judge). The UI labels such
+# answers "from the web". The question is sent to the search engine (DuckDuckGo, no API key).
+WEB_FALLBACK = _flag("WEB_FALLBACK")
+WEB_DOMAINS = [d.strip().lower() for d in os.getenv("WEB_DOMAINS", "uni-paderborn.de,stwpb.de").split(",")
+               if d.strip()]
+WEB_MAX_PAGES = int(os.getenv("WEB_MAX_PAGES", 3))

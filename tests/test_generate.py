@@ -38,7 +38,8 @@ def test_empty_retrieval_refuses():
 def test_llm_not_found_token_becomes_localized_refusal():
     r = answer("What is the pool opening time?", retriever=FakeRetriever(HITS),
                llm=lambda q, h: "NOT_FOUND", min_score=0.8)
-    assert r == {"answer": NOT_FOUND_MESSAGE["en"], "found": False, "reason": "llm_not_found", "sources": []}
+    assert r == {"answer": NOT_FOUND_MESSAGE["en"], "found": False, "reason": "llm_not_found", "sources": [],
+                 "origin": None, "queries": ["What is the pool opening time?"]}
 
 
 def test_answer_without_citations_is_rejected():
@@ -143,3 +144,115 @@ def test_llm_sees_context_but_falls_back_to_text():
     ctx = build_context([{"source": "a.pdf", "page": 1, "text": "short", "context": "longer short"},
                          {"source": "b.pdf", "page": 2, "text": "plain"}])
     assert "longer short" in ctx and "plain" in ctx
+
+
+# ---------------------------------------------------------------- multi-query and web fallback
+
+class MultiRetriever(FakeRetriever):
+    """Records which queries were searched. The original question (with typos) finds nothing similar
+    enough; searching the corrected version as well does."""
+    def __init__(self, hits):
+        super().__init__(hits)
+        self.searched = []
+
+    def search(self, q):
+        self.searched.append([q])
+        return [{**h, "dense_score": 0.79} for h in self.hits]
+
+    def search_many(self, queries):
+        self.searched.append(list(queries))
+        return self.hits
+
+
+def cite_first(q, hits):
+    return "Zweimal [1]."
+
+
+def test_multi_query_searches_all_versions_and_rescues_a_typo_question():
+    r = MultiRetriever(HITS)
+    out = answer("wie oft darf ich ein prüfnug wiederhohlen", retriever=r, llm=cite_first, min_score=0.83,
+                 verify="off", multi_query=True,
+                 rewriter=lambda q: '{"corrected": "Wie oft darf ich eine Prüfung wiederholen?"}')
+    assert r.searched == [["wie oft darf ich ein prüfnug wiederhohlen", "Wie oft darf ich eine Prüfung wiederholen?"]]
+    assert out["found"] and out["origin"] == "documents"
+    assert out["queries"][1] == "Wie oft darf ich eine Prüfung wiederholen?"
+
+
+def test_without_multi_query_the_typo_question_is_refused():
+    out = answer("wie oft darf ich ein prüfnug wiederhohlen", retriever=MultiRetriever(HITS), llm=must_not_be_called,
+                 min_score=0.83, verify="off", multi_query=False)
+    assert not out["found"] and out["reason"].startswith("retrieval_gate")
+
+
+def test_multi_query_with_failing_rewriter_still_answers_with_the_original():
+    def broken(q):
+        raise RuntimeError("quota")
+
+    r = MultiRetriever(HITS)
+    answer("How often can I retake?", retriever=r, llm=cite_first, min_score=0.5, verify="off",
+           multi_query=True, rewriter=broken)
+    assert r.searched == [["How often can I retake?"]]   # plain search, no crash
+
+
+WEB_HITS = [{"source": "Mensa – Studierendenwerk", "url": "https://stwpb.de/mensa", "page": 1,
+             "text": "Die Mensa ist Mo–Fr von 11 bis 14 Uhr geöffnet.", "dense_score": 0.88}]
+
+
+def test_web_fallback_answers_when_documents_dont_cover_it_and_labels_the_origin():
+    seen = {}
+
+    def web_search(queries):
+        seen["queries"] = queries
+        return WEB_HITS
+
+    def llm(q, hits):
+        return "NOT_FOUND" if hits is HITS else "Mo–Fr 11–14 Uhr [1]."
+
+    out = answer("Wann hat die Mensa geöffnet?", retriever=FakeRetriever(HITS), llm=llm, min_score=0.8,
+                 verify="off", web=True, web_search=web_search)
+    assert out["found"] and out["origin"] == "web"
+    assert out["sources"] == [{"n": 1, "source": "Mensa – Studierendenwerk", "page": 1,
+                               "snippet": WEB_HITS[0]["text"], "url": "https://stwpb.de/mensa"}]
+    assert seen["queries"] == ["Wann hat die Mensa geöffnet?"]
+
+
+def test_web_fallback_is_not_used_when_documents_answer_or_when_off():
+    def web_search(queries):
+        raise AssertionError("web should not be searched")
+
+    out = answer("Wie oft?", retriever=FakeRetriever(HITS), llm=cite_first, min_score=0.8, verify="off",
+                 web=True, web_search=web_search)
+    assert out["origin"] == "documents"
+    out = answer("Wann hat die Mensa geöffnet?", retriever=FakeRetriever(HITS), llm=lambda q, h: "NOT_FOUND",
+                 min_score=0.8, verify="off", web=False, web_search=web_search)
+    assert not out["found"] and "web_reason" not in out
+
+
+def test_web_fallback_failures_keep_the_documents_refusal():
+    def down(queries):
+        raise ConnectionError("offline")
+
+    out = answer("Wann hat die Mensa geöffnet?", retriever=FakeRetriever(HITS), llm=lambda q, h: "NOT_FOUND",
+                 min_score=0.8, verify="off", web=True, web_search=down)
+    assert not out["found"] and out["reason"] == "llm_not_found" and out["web_reason"] == "web_error (ConnectionError)"
+
+    weak = [{**WEB_HITS[0], "dense_score": 0.5}]   # web pages found, but not similar enough: same gate
+    out = answer("Wann hat die Mensa geöffnet?", retriever=FakeRetriever(HITS), llm=lambda q, h: "NOT_FOUND",
+                 min_score=0.8, verify="off", web=True, web_search=lambda qs: weak)
+    assert not out["found"] and out["web_reason"].startswith("retrieval_gate")
+
+
+def test_unfaithful_answer_does_not_fall_back_to_the_web():
+    def web_search(queries):
+        raise AssertionError("an unfaithful answer must not be hidden behind a web answer")
+
+    out = answer("Wie oft?", retriever=FakeRetriever(HITS), llm=cite_first, min_score=0.8, verify="enforce",
+                 judge=lambda t, h: '{"supported": false, "unsupported_claims": ["Zweimal"]}',
+                 web=True, web_search=web_search)
+    assert out["reason"] == "unfaithful"
+
+
+def test_build_context_shows_the_url_of_web_sources():
+    from src.generate import build_context
+
+    assert build_context(WEB_HITS).startswith("[1] (Mensa – Studierendenwerk, https://stwpb.de/mensa, page 1)\n")

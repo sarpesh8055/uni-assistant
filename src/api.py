@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Uni & Behörden Assistant", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Uni & Behörden Assistant", version="0.3.0", lifespan=lifespan)
 
 
 class AskRequest(BaseModel):
@@ -32,6 +32,7 @@ class Source(BaseModel):
     source: str
     page: int
     snippet: str
+    url: str | None = Field(None, description="Set for web sources (origin='web')")
 
 
 class AskResponse(BaseModel):
@@ -40,6 +41,9 @@ class AskResponse(BaseModel):
     reason: str
     sources: list[Source]
     faithfulness: dict | None = Field(None, description="Judge verdict when FAITHFULNESS_CHECK is report/enforce")
+    origin: str | None = Field(None, description="'documents', 'web' (WEB_FALLBACK), or null when refused")
+    queries: list[str] = Field(default_factory=list, description="Question versions searched (MULTI_QUERY)")
+    web_reason: str | None = Field(None, description="Why the web fallback found nothing, if it ran")
     latency_ms: int
 
 

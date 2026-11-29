@@ -12,3 +12,5 @@ python-dotenv>=1.0
 streamlit>=1.38
 requests>=2.32
 beautifulsoup4>=4.12
+ddgs>=9.0             # web fallback: DuckDuckGo search, no API key
+mcp>=2.3,<3           # MCP server (src/mcp_server.py)

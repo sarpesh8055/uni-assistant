@@ -22,6 +22,9 @@ Run:
   python -m eval.run_eval --mode dense --name dense-only
   python -m eval.run_eval --answers              # full pipeline
   python -m eval.run_eval --min-hit 0.8          # exit code 1 if Hit@k(doc) < 0.8 (for CI)
+  python -m eval.run_eval --questions eval/typo_questions.jsonl --multi-query --name typos-multi
+                                                 # multi-query: one small LLM call per question rewrites it
+The eval measures the DOCUMENTS: the web fallback is always off here, whatever .env says.
 Results are saved to eval/results/<name>.json; each run prints a Markdown row for the README table.
 """
 import argparse
@@ -135,6 +138,9 @@ def main(argv=None):
     p.add_argument("--name", default=None, help="experiment name for the results file")
     p.add_argument("--min-hit", type=float, default=None, help="fail (exit 1) if Hit@k(doc) is below this")
     p.add_argument("--min-page-hit", type=float, default=None, help="fail (exit 1) if Hit@k(page) is below this")
+    p.add_argument("--questions", type=Path, default=QUESTIONS, help="question file (default eval/questions.jsonl)")
+    p.add_argument("--multi-query", action="store_true",
+                   help="rewrite each question with the LLM (typos, translation, keywords) and search all versions")
     args = p.parse_args(argv)
     name = args.name or args.mode
 
@@ -144,10 +150,15 @@ def main(argv=None):
     from src.retrieve import get_retriever
 
     reranker = RERANKER if args.reranker is None else args.reranker
-    items = load_items()
+    items = load_items(args.questions)
     retriever = get_retriever(reranker)
+    queries_per_item = [[i["question"]] for i in items]
+    if args.multi_query:
+        from src.query import rewrite_queries
+
+        queries_per_item = [rewrite_queries(i["question"]) for i in items]
     t0 = time.perf_counter()
-    hits_per_item = [retriever.search(i["question"], k=args.k, mode=args.mode) for i in items]
+    hits_per_item = [retriever.search_many(qs, k=args.k, mode=args.mode) for qs in queries_per_item]
     m = retrieval_metrics(items, hits_per_item, args.min_score)
     m["retrieval_ms_per_question"] = round((time.perf_counter() - t0) * 1000 / len(items))
 
@@ -156,7 +167,8 @@ def main(argv=None):
         print(f"{mark} doc@{row['doc_rank'] or '-'} page@{row['page_rank'] or '-'}  {row['question'][:70]}")
     print("  (✓ right page, ~ right document but wrong page, ✗ missed)\n")
 
-    print(f"Retrieval  ({args.mode}, k={args.k}, reranker={reranker or 'off'}, n={m['n_answerable']}, "
+    print(f"Retrieval  ({args.mode}, k={args.k}, reranker={reranker or 'off'}, "
+          f"multi-query={'on' if args.multi_query else 'off'}, n={m['n_answerable']}, "
           f"{m['retrieval_ms_per_question']} ms/question)")
     print(f"  Hit@{args.k} doc {fmt(m['hit_doc'])}   Hit@{args.k} page {fmt(m['hit_page'])}   MRR {m['mrr']:.3f}")
     print(f"Abstention gate (cosine < {args.min_score}, n_unanswerable={m['n_unanswerable']})")
@@ -166,13 +178,14 @@ def main(argv=None):
     print("  -> pick MIN_DENSE_SCORE between the two groups.")
 
     result = {"name": name, "mode": args.mode, "k": args.k, "reranker": reranker, "min_score": args.min_score,
-              "retrieval": m}
+              "questions": args.questions.name, "multi_query": args.multi_query, "retrieval": m}
 
     if args.answers:
         from src.generate import answer
 
         verify = "report" if args.verify else "off"
-        answers = [answer(i["question"], retriever=retriever, min_score=args.min_score, verify=verify)
+        answers = [answer(i["question"], retriever=retriever, min_score=args.min_score, verify=verify,
+                          multi_query=args.multi_query, web=False)
                    for i in items]
         a = answer_metrics(items, answers)
         result["answers"] = a

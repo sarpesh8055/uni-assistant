@@ -7,7 +7,7 @@
 A multilingual (German/English) RAG assistant that answers questions about German university
 regulations and administrative documents, **with source citations**.
 
-**Stack:** Python · PyMuPDF · sentence-transformers (multilingual-e5) · BM25 · hybrid search (RRF) · OpenAI-compatible LLM / Ollama · FastAPI · Streamlit · Docker
+**Stack:** Python · PyMuPDF · sentence-transformers (multilingual-e5) · BM25 · hybrid search (RRF) · multi-query · web fallback · OpenAI-compatible LLM / Ollama · FastAPI · Streamlit · MCP · Docker
 
 ```
 PDFs ──► ingest.py ──► chunks.jsonl ──► index.py ──► embeddings + BM25
@@ -44,15 +44,19 @@ Create a GitHub repo now and commit after every step. A clean commit history loo
 ```bash
 python -m src.download
 ```
-This downloads 25 public sources from Paderborn University into `data/raw/`:
-- **14 PDFs**: general and special examination provisions for the Electrical Systems Engineering master v3
+This downloads 50 public sources from Paderborn University and its Studierendenwerk into `data/raw/`:
+- **19 PDFs**: general and special examination provisions for the Electrical Systems Engineering master v3
   (official German versions **and** English translations), the September 2024 amendment, the module handbook,
   transition rules v2 → v3, PAUL guides, thesis submission, the enrolment regulations (Einschreibungsordnung 2026),
-  and the International Office's enrolment manual and arrival guide.
-- **11 web pages** (saved as `.html`): re-registration and fees, semester and lecture dates, PAUL deadlines,
+  the International Office's enrolment manual, arrival guides (SS 26 and WS 26/27) and Q&A after arrival,
+  the form for withdrawing from an exam because of illness, and the library's info flyers (DE and EN).
+- **31 web pages** (saved as `.html`): re-registration and fees, semester and lecture dates, PAUL deadlines,
   international enrolment, health insurance, leave semester (Beurlaubung), de-registration (Exmatrikulation),
-  changing programme, and the International Office's pages on finances, housing and visa/first steps. Some facts (the current semester fee, this semester's dates)
-  only exist as web pages. `ingest.py` keeps the page's `<main>` content and cites it as a web page.
+  changing programme, the International Office's pages on finances, housing, visa/first steps and formalities,
+  working while studying, exam withdrawal (Prüfungsrücktritt), library opening hours and borrowing, uni account,
+  Wi-Fi and IT services (ZIM), German courses (ZfS), the semester ticket (AStA), counselling (ZSB), and the
+  Studierendenwerk's Mensa, BAföG and dormitory pages. Some facts (the current semester fee, this semester's
+  dates, opening hours) only exist as web pages. `ingest.py` keeps the page's `<main>` content and cites it as a web page.
 
 The sources are not committed to git; the script makes the corpus reproducible.
 
@@ -182,6 +186,50 @@ streamlit run src/ui.py             # terminal 2
    Paste this table into your README. **It's the strongest part of your portfolio.**
 
 Unit tests (no models or API key needed): `pip install -r requirements-dev.txt && pytest`.
+
+### Step 7b — Typos, the web and MCP (`src/query.py`, `src/web.py`, `src/mcp_server.py`)
+
+Three additions, each switched on in `.env` and each unit-tested with fakes:
+
+**1. Multi-query (`MULTI_QUERY=on`).** A friend asked *"wie oft darf ich ein prüfnug wiederhohlen"* and
+got a wrong answer: the typos changed the keywords BM25 searches for and lowered the cosine score, so the
+general provisions ("depends on the programme") outranked the page that says "three attempts".
+Now one small LLM call first rewrites the question, and every version is searched; RRF fuses all their rankings:
+```
+wie oft darf ich ein prüfnug wiederhohlen        (original, always kept)
+Wie oft darf ich eine Prüfung wiederholen?       (spelling fixed)
+How many times am I allowed to repeat an exam?   (translated: the documents exist in DE and EN)
+Prüfungswiederholung Anzahl Versuche             (keywords with the official terms)
+```
+A chunk's `dense_score` is its best cosine over all versions, so a typo can't push a covered question under
+the gate. If the rewrite fails (quota, network), the original question alone is used.
+Measure it: `python -m eval.run_eval --questions eval/typo_questions.jsonl --multi-query` (16 misspelled
+versions of eval questions, same expected pages):
+
+| Typo questions (16) | Hit@5 doc | Hit@5 page | MRR |
+|---|---|---|---|
+| multi-query off | 100% | 81% | 0.745 |
+| **multi-query on** (rewrites by `gpt-oss-20b`) | 100% | **94%** | **0.865** |
+
+The normal 56 questions are unchanged with one query (96% / 90% / 0.809): `search_many` with one version
+is the old search. End-to-end, "prüfnug wiederhohlen" went from a wrong answer to "three attempts" with the
+right page, and "was brauch ich fur die rueckmeldung" from a refusal to an answer. The cost: one small LLM
+call per question (about 0.5–2 s on Groq's free tier; not included in the ms/question above).
+
+**2. Web fallback (`WEB_FALLBACK=on`).** If the documents don't cover a question ("Wann hat die Mensa
+geöffnet?"), the assistant searches the web (DuckDuckGo, no API key), keeps **only pages on `WEB_DOMAINS`**
+(default `uni-paderborn.de, stwpb.de`), downloads them, and answers from them with the same gate, prompt,
+citation check and judge. The UI labels these answers *"🌐 Not in the official documents"* and links each
+web source. Not used for "unfaithful" refusals (the documents covered it; the web would only hide a bad
+answer), never used by the eval, and it sends the question to the search engine.
+
+**3. MCP server.** [MCP](https://modelcontextprotocol.io) lets an AI app such as Claude Desktop or Claude Code
+call outside tools. `src/mcp_server.py` offers three: `ask` (full pipeline), `search_documents` (passages
+with file and page, no LLM) and `list_sources`. Register it once (absolute paths):
+```bash
+claude mcp add uni-assistant -- C:\path\to\uni-assistant\.venv\Scripts\python.exe C:\path\to\uni-assistant\src\mcp_server.py
+```
+Claude Desktop: add the same command under `mcpServers` in `claude_desktop_config.json`.
 
 ### Step 8 — Level up (weeks 4–6)
 

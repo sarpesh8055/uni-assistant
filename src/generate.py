@@ -9,14 +9,22 @@ Hallucination control happens in three layers, cheapest first:
                        reply with the token NOT_FOUND if they don't contain it.
   3. Citation check  — an answer that cites no valid source is treated as
                        ungrounded and replaced by the refusal message.
+
+Optional, before and after (both off by default, switched on in .env):
+  MULTI_QUERY   — the question is rewritten first (typos fixed, translated, keywords; see query.py)
+                  and every version is searched.
+  WEB_FALLBACK  — if the documents don't cover the question, allow-listed university web pages are
+                  searched (web.py) and answered from with the same three layers. Such answers carry
+                  origin="web" so the UI can label them.
 """
-import json
 import re
 import sys
 from functools import lru_cache
 
-from src.config import FAITHFULNESS_CHECK, JUDGE_MODEL, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, MIN_DENSE_SCORE
+from src.config import (FAITHFULNESS_CHECK, JUDGE_MODEL, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, MIN_DENSE_SCORE,
+                        MULTI_QUERY, WEB_FALLBACK)
 from src.ingest import guess_language
+from src.query import extract_json
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
 NOT_FOUND_MESSAGE = {
@@ -54,7 +62,8 @@ def build_context(hits: list[dict]) -> str:
     """Numbered source list. A hit may carry its own number "n" (used by the judge, which sees
     only the cited sources but must keep the numbers the answer refers to)."""
     return "\n\n".join(
-        f"[{h.get('n', i)}] ({h['source']}, page {h['page']})\n{h.get('context', h['text'])}"
+        f"[{h.get('n', i)}] ({h['source']}{', ' + h['url'] if h.get('url') else ''}, page {h['page']})\n"
+        f"{h.get('context', h['text'])}"
         for i, h in enumerate(hits, 1)
     )
 
@@ -105,11 +114,7 @@ def call_judge(answer_text: str, hits: list[dict]) -> str:
 def parse_verdict(raw: str) -> dict:
     """Robust JSON extraction: models sometimes wrap JSON in prose or code fences.
     If the verdict can't be parsed we don't know, so we report supported=None (not a pass)."""
-    m = re.search(r"\{.*\}", raw, re.S)
-    try:
-        data = json.loads(m.group(0)) if m else {}
-    except json.JSONDecodeError:
-        data = {}
+    data = extract_json(raw)
     supported = data.get("supported")
     return {
         "supported": supported if isinstance(supported, bool) else None,
@@ -146,19 +151,61 @@ def call_llm(question: str, hits: list[dict]) -> str:
 
 
 def answer(question: str, retriever=None, llm=call_llm, min_score: float = MIN_DENSE_SCORE,
-           verify: str = FAITHFULNESS_CHECK, judge=call_judge) -> dict:
-    """`retriever`, `llm` and `judge` are injectable so the logic can be unit-tested without models.
+           verify: str = FAITHFULNESS_CHECK, judge=call_judge, multi_query: bool = MULTI_QUERY,
+           rewriter=None, web: bool = WEB_FALLBACK, web_search=None) -> dict:
+    """`retriever`, `llm`, `judge`, `rewriter` and `web_search` are injectable so the logic can be
+    unit-tested without models, API keys or network.
 
-    verify: "off"     - no faithfulness check
-            "report"  - run the judge and attach its verdict, but still return the answer
-            "enforce" - refuse if the judge finds unsupported claims
+    verify:      "off"     - no faithfulness check
+                 "report"  - run the judge and attach its verdict, but still return the answer
+                 "enforce" - refuse if the judge finds unsupported claims
+    multi_query: rewrite the question first and search every version (query.py)
+    web:         if the documents don't cover it, answer from allow-listed web pages (web.py)
+
+    The result always has `origin` ("documents", "web", or None when refused) and `queries`
+    (the versions that were searched), so the UI can show what happened.
     """
     if retriever is None:
         from src.retrieve import get_retriever
 
         retriever = get_retriever()
 
-    hits = retriever.search(question)
+    queries = [question]
+    if multi_query:
+        from src.query import call_rewriter, rewrite_queries
+
+        queries = rewrite_queries(question, rewriter or call_rewriter)
+    hits = retriever.search(question) if len(queries) == 1 else retriever.search_many(queries)
+    result = answer_from_hits(question, hits, llm=llm, min_score=min_score, verify=verify, judge=judge)
+    if result["found"]:
+        return {**result, "origin": "documents", "queries": queries}
+
+    # The documents don't cover it. An "unfaithful" refusal means they did, but the answer was wrong:
+    # going to the web would only hide that, so only real "not covered" refusals fall back.
+    if web and result["reason"] != "unfaithful":
+        if web_search is None:
+            from src.web import web_hits
+
+            def web_search(qs):
+                return web_hits(qs, retriever.similarity)
+
+        try:
+            w_hits = web_search(queries)
+            web_reason = "no_web_pages"
+        except Exception as e:  # search engine down or rate limited: keep the documents' refusal
+            w_hits, web_reason = [], f"web_error ({type(e).__name__})"
+        if w_hits:
+            w = answer_from_hits(question, w_hits, llm=llm, min_score=min_score, verify=verify, judge=judge)
+            if w["found"]:
+                return {**w, "origin": "web", "queries": queries}
+            web_reason = w["reason"]
+        result = {**result, "web_reason": web_reason}
+    return {**result, "origin": None, "queries": queries}
+
+
+def answer_from_hits(question: str, hits: list[dict], llm=call_llm, min_score: float = MIN_DENSE_SCORE,
+                     verify: str = FAITHFULNESS_CHECK, judge=call_judge) -> dict:
+    """The three layers (+ optional judge) on one set of hits: document chunks or web chunks."""
     best = max((h.get("dense_score", 0.0) for h in hits), default=0.0)
     if not hits or best < min_score:
         return not_found(question, reason=f"retrieval_gate (best cosine {best:.3f} < {min_score})")
@@ -188,6 +235,7 @@ def answer(question: str, retriever=None, llm=call_llm, min_score: float = MIN_D
                 "source": hits[i - 1]["source"],
                 "page": hits[i - 1]["page"],
                 "snippet": hits[i - 1]["text"][:300],
+                **({"url": hits[i - 1]["url"]} if hits[i - 1].get("url") else {}),
             }
             for i in cited
         ],
@@ -198,6 +246,8 @@ def answer(question: str, retriever=None, llm=call_llm, min_score: float = MIN_D
 if __name__ == "__main__":
     q = " ".join(sys.argv[1:]) or "How many times can I retake an exam?"
     result = answer(q)
-    print(result["answer"], f"\n({result['reason']})\n")
+    if len(result["queries"]) > 1:
+        print("Searched as:", " | ".join(result["queries"]), "\n")
+    print(result["answer"], f"\n({result['reason']}, origin: {result['origin']})\n")
     for s in result["sources"]:
-        print(f"  [{s['n']}] {s['source']} p.{s['page']}")
+        print(f"  [{s['n']}] {s['source']} p.{s['page']}" + (f"  {s['url']}" if s.get("url") else ""))

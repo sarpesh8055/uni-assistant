@@ -90,26 +90,48 @@ class HybridRetriever:
         q = self.model.encode(f"query: {query}", normalize_embeddings=True)
         return self.emb @ q   # cosine similarity, because both sides are normalised
 
+    def similarity(self, queries: list[str], texts: list[str]) -> list[float]:
+        """Best cosine similarity of each text to any of the queries, for text that is NOT in the
+        index (web pages found by the web fallback). Same model and prefixes as the index."""
+        if not texts:
+            return []
+        p = self.model.encode([f"passage: {t}" for t in texts], batch_size=32, normalize_embeddings=True)
+        q = self.model.encode([f"query: {x}" for x in queries], normalize_embeddings=True)
+        return [float(s) for s in (p @ q.T).max(axis=1)]
+
     def search(self, query: str, k: int = TOP_K, mode: str = RETRIEVAL_MODE, rerank: bool | None = None) -> list[dict]:
         """Return the top-k chunks. Every hit carries `dense_score` (cosine similarity),
         which generate.py uses to decide whether the documents cover the question at all,
         and `context`: its text with the preceding chunk of the same page, which is what the LLM sees."""
+        return self.search_many([query], k=k, mode=mode, rerank=rerank)
+
+    def search_many(self, queries: list[str], k: int = TOP_K, mode: str = RETRIEVAL_MODE,
+                    rerank: bool | None = None) -> list[dict]:
+        """Like search(), for several versions of ONE question (multi-query: spelling fixed, translated,
+        keywords). Every version adds a dense and a BM25 ranking, and RRF fuses them all, so a chunk that
+        several versions find ranks higher. `dense_score` is a chunk's best cosine over all versions:
+        a typo in the original can't push a covered question under the gate if the corrected one matches.
+        With one query this is exactly the plain search."""
+        if not queries:
+            raise ValueError("search_many needs at least one query")
         np = self.np
         n = max(k * 4, 20)
-        dense = self.dense_scores(query)
-        rankings = []
-        if mode in ("hybrid", "dense"):
-            rankings.append(list(np.argsort(-dense)[:n]))
-        if mode in ("hybrid", "sparse"):
-            sparse = self.bm25.get_scores(tokenize(query))
-            rankings.append([i for i in np.argsort(-sparse)[:n] if sparse[i] > 0])
+        rankings, dense = [], None
+        for query in queries:
+            d = self.dense_scores(query)
+            dense = d if dense is None else np.maximum(dense, d)
+            if mode in ("hybrid", "dense"):
+                rankings.append(list(np.argsort(-d)[:n]))
+            if mode in ("hybrid", "sparse"):
+                sparse = self.bm25.get_scores(tokenize(query))
+                rankings.append([i for i in np.argsort(-sparse)[:n] if sparse[i] > 0])
         if not rankings:
             raise ValueError(f"unknown retrieval mode: {mode!r}")
         fused = rrf_fuse(rankings)
         ranked = sorted(fused, key=fused.get, reverse=True)
         use_rerank = bool(self.reranker_name) if rerank is None else rerank
         if use_rerank:
-            ranked = self.rerank(query, ranked[:RERANK_CANDIDATES])
+            ranked = self.rerank(queries[0], ranked[:RERANK_CANDIDATES])
         best = cap_per_source(ranked, self.chunks, k)
         return [
             {**self.chunks[i], "context": with_previous_chunk(self.chunks, i),
